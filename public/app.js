@@ -155,6 +155,17 @@
     }
   }
 
+  /* Remember the two settings a returning user should not have to re-pick. */
+  const PREFS_KEY = 'echoscript:prefs';
+
+  function readPrefs() {
+    try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  function writePrefs(patch) {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(Object.assign(readPrefs(), patch))); } catch (e) { /* storage can be blocked */ }
+  }
+
   function toast(msg, ms) {
     el.recMeta.textContent = msg;
     if (ms) setTimeout(() => { if (el.recMeta.textContent === msg) el.recMeta.textContent = ''; }, ms);
@@ -521,6 +532,8 @@
 
   el.speakBtn.addEventListener('click', () => speak(finalBuffer, el.langSelect.value));
   el.sampleBtn.addEventListener('click', addSample);
+  el.langSelect.addEventListener('change', () => writePrefs({ lang: el.langSelect.value }));
+  el.autoSave.addEventListener('change', () => writePrefs({ autoSave: el.autoSave.checked }));
   el.searchInput.addEventListener('input', () => renderList());
   el.sortSelect.addEventListener('change', () => renderList());
   el.editSave.addEventListener('click', saveEdit);
@@ -532,6 +545,11 @@
   /* ------------------------------------------------------------------ */
   (async function boot() {
     renderLive();
+    const prefs = readPrefs();
+    if (prefs.lang && Array.from(el.langSelect.options).some((o) => o.value === prefs.lang)) {
+      el.langSelect.value = prefs.lang;
+    }
+    if (typeof prefs.autoSave === 'boolean') el.autoSave.checked = prefs.autoSave;
     try {
       const probe = await fetch('api/health', { headers: { accept: 'application/json' } });
       mode = probe.ok ? 'server' : 'local';
