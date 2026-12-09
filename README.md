@@ -77,7 +77,7 @@ npm test
 | Method | Path                  | Description                                  |
 |--------|-----------------------|----------------------------------------------|
 | GET    | `/api/health`         | health + row count                           |
-| GET    | `/api/transcripts`    | list all (`?q=` filters title and text)      |
+| GET    | `/api/transcripts`    | list all (`?q=` full-text search on title and text, FTS5) |
 | POST   | `/api/transcripts`    | create `{title, text, lang, durationMs}`     |
 | GET    | `/api/transcripts/:id`| read one                                     |
 | PUT    | `/api/transcripts/:id`| update `{title?, text?, lang?}`              |
@@ -92,6 +92,10 @@ curl -X POST localhost:3000/api/transcripts \
 ```
 
 ## Database
+
+```sql
+Search runs against a SQLite FTS5 index (`transcripts_fts`), kept in sync by
+triggers and falling back to a `LIKE` scan if the query cannot be parsed.
 
 ```sql
 CREATE TABLE transcripts (
