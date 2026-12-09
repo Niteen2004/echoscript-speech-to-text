@@ -17,7 +17,7 @@
     micBtn: $('micBtn'), micLabel: $('micLabel'), langSelect: $('langSelect'), autoSave: $('autoSave'),
     live: $('live'), finalText: $('finalText'), interimText: $('interimText'), liveHint: $('liveHint'),
     titleInput: $('titleInput'), saveBtn: $('saveBtn'), clearBtn: $('clearBtn'), speakBtn: $('speakBtn'),
-    recMeta: $('recMeta'), list: $('list'), empty: $('empty'), sampleBtn: $('sampleBtn'), moreBtn: $('moreBtn'),
+    recMeta: $('recMeta'), list: $('list'), empty: $('empty'), sampleBtn: $('sampleBtn'), moreBtn: $('moreBtn'), exportBtn: $('exportBtn'),
     searchInput: $('searchInput'), sortSelect: $('sortSelect'), modeBadge: $('modeBadge'), statLine: $('statLine'),
     dialog: $('editDialog'), editTitle: $('editTitle'), editText: $('editText'),
     editSave: $('editSave'), editCancel: $('editCancel'), footerNote: $('footerNote')
@@ -463,13 +463,44 @@
     }
   }
 
-  function download(row) {
-    const blob = new Blob([(row.title || 'transcript') + '\n\n' + (row.text || '')], { type: 'text/plain' });
+  function saveBlob(filename, body, type) {
+    const blob = new Blob([body], { type: type });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = ((row.title || 'transcript').replace(/[^\w\-]+/g, '-').slice(0, 60) || 'transcript') + '.txt';
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  function download(row) {
+    const name = ((row.title || 'transcript').replace(/[^\w\-]+/g, '-').slice(0, 60) || 'transcript') + '.txt';
+    saveBlob(name, (row.title || 'transcript') + '\n\n' + (row.text || ''), 'text/plain');
+  }
+
+  /** Every transcript in one file, paging through the API so it works beyond one page. */
+  async function exportAll() {
+    try {
+      const rows = [];
+      const pageSize = 200;
+      let pageTotal = 0;
+      for (let offset = 0; ; offset += pageSize) {
+        const page = await store.list({ limit: pageSize, offset });
+        pageTotal = page.total;
+        rows.push(...page.transcripts);
+        if (rows.length >= pageTotal || page.transcripts.length === 0) break;
+      }
+      const payload = {
+        app: 'EchoScript',
+        exportedAt: new Date().toISOString(),
+        count: rows.length,
+        transcripts: rows
+      };
+      const stamp = new Date().toISOString().slice(0, 10);
+      saveBlob('echoscript-transcripts-' + stamp + '.json', JSON.stringify(payload, null, 2), 'application/json');
+      toast('Exported ' + rows.length + ' transcript' + (rows.length === 1 ? '' : 's') + ' as JSON.', 4000);
+    } catch (e) {
+      toast('Export failed: ' + e.message, 5000);
+    }
   }
 
   function speak(text, lang) {
@@ -566,6 +597,7 @@
   el.langSelect.addEventListener('change', () => writePrefs({ lang: el.langSelect.value }));
   el.autoSave.addEventListener('change', () => writePrefs({ autoSave: el.autoSave.checked }));
   el.moreBtn.addEventListener('click', loadMore);
+  el.exportBtn.addEventListener('click', exportAll);
   el.searchInput.addEventListener('input', () => renderList());
   el.sortSelect.addEventListener('change', () => renderList());
   el.editSave.addEventListener('click', saveEdit);
