@@ -77,7 +77,7 @@ npm test
 | Method | Path                  | Description                                  |
 |--------|-----------------------|----------------------------------------------|
 | GET    | `/api/health`         | health + row count                           |
-| GET    | `/api/transcripts`    | list all (`?q=` full-text search on title and text, FTS5) |
+| GET    | `/api/transcripts`    | list a page (`?limit=&offset=`, `?q=` for FTS5 search) |
 | POST   | `/api/transcripts`    | create `{title, text, lang, durationMs}`     |
 | GET    | `/api/transcripts/:id`| read one                                     |
 | PUT    | `/api/transcripts/:id`| update `{title?, text?, lang?}`              |
