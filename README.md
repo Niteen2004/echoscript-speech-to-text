@@ -8,7 +8,8 @@ shows up in a transcript dashboard with full CRUD (create, read, update, delete)
 
 Built for the Procucev assignment (Assignment 1: Real-time Transcription).
 
-**Live demo:** _link added after deployment_
+**Live demo:** https://niteen2004.github.io/echoscript-speech-to-text/
+**Repository:** https://github.com/Niteen2004/echoscript-speech-to-text
 **Stack:** Node.js (zero runtime dependencies) · SQLite · Web Speech API · plain HTML/CSS/JS
 
 ---
