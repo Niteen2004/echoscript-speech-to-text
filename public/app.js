@@ -17,14 +17,17 @@
     micBtn: $('micBtn'), micLabel: $('micLabel'), langSelect: $('langSelect'), autoSave: $('autoSave'),
     live: $('live'), finalText: $('finalText'), interimText: $('interimText'), liveHint: $('liveHint'),
     titleInput: $('titleInput'), saveBtn: $('saveBtn'), clearBtn: $('clearBtn'), speakBtn: $('speakBtn'),
-    recMeta: $('recMeta'), list: $('list'), empty: $('empty'), sampleBtn: $('sampleBtn'),
+    recMeta: $('recMeta'), list: $('list'), empty: $('empty'), sampleBtn: $('sampleBtn'), moreBtn: $('moreBtn'),
     searchInput: $('searchInput'), sortSelect: $('sortSelect'), modeBadge: $('modeBadge'), statLine: $('statLine'),
     dialog: $('editDialog'), editTitle: $('editTitle'), editText: $('editText'),
     editSave: $('editSave'), editCancel: $('editCancel'), footerNote: $('footerNote')
   };
 
   let mode = 'server';        // 'server' | 'local'
+  const PAGE_SIZE = 25;       // transcripts fetched per request
   let cache = [];             // transcripts currently on screen
+  let total = 0;              // how many exist on the server
+  let loading = false;
   let editingId = null;
   let running = false;
   let manualStop = false;
@@ -77,14 +80,18 @@
   /* Storage layer                                                       */
   /* ------------------------------------------------------------------ */
   const store = {
-    async list() {
+    async list({ limit = PAGE_SIZE, offset = 0 } = {}) {
       if (mode === 'server') {
-        const r = await fetch('api/transcripts', { headers: { accept: 'application/json' } });
+        const r = await fetch('api/transcripts?limit=' + limit + '&offset=' + offset,
+          { headers: { accept: 'application/json' } });
         if (!r.ok) throw new Error('list failed: ' + r.status);
-        return (await r.json()).transcripts;
+        const body = await r.json();
+        const transcripts = body.transcripts || [];
+        return { transcripts, total: Number.isFinite(body.total) ? body.total : transcripts.length };
       }
-      const rows = await idb.all();
-      return rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const rows = (await idb.all())
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      return { transcripts: rows.slice(offset, offset + limit), total: rows.length };
     },
 
     async create(payload) {
@@ -358,9 +365,14 @@
     el.empty.style.display = cache.length ? 'none' : '';
 
     const totalWords = cache.reduce((n, r) => n + words(r.text), 0);
-    el.statLine.textContent = cache.length
-      ? cache.length + (cache.length === 1 ? ' transcript · ' : ' transcripts · ') + totalWords + ' words total'
-      : '—';
+    if (!total) {
+      el.statLine.textContent = '—';
+    } else if (cache.length < total) {
+      el.statLine.textContent = 'showing ' + cache.length + ' of ' + total + ' transcripts · ' + totalWords + ' words loaded';
+    } else {
+      el.statLine.textContent = total + (total === 1 ? ' transcript · ' : ' transcripts · ') + totalWords + ' words total';
+    }
+    el.moreBtn.hidden = cache.length >= total;
 
     rows.forEach((row) => {
       const li = document.createElement('li');
@@ -416,10 +428,29 @@
 
   async function refresh(openId) {
     try {
-      cache = await store.list();
+      const page = await store.list({ limit: PAGE_SIZE, offset: 0 });
+      cache = page.transcripts;
+      total = page.total;
       renderList(openId || null);
     } catch (e) {
       toast('Could not load transcripts: ' + e.message, 5000);
+    }
+  }
+
+  async function loadMore() {
+    if (loading) return;
+    loading = true;
+    el.moreBtn.disabled = true;
+    try {
+      const page = await store.list({ limit: PAGE_SIZE, offset: cache.length });
+      cache = cache.concat(page.transcripts);
+      total = page.total;
+      renderList();
+    } catch (e) {
+      toast('Could not load more: ' + e.message, 5000);
+    } finally {
+      loading = false;
+      el.moreBtn.disabled = false;
     }
   }
 
@@ -534,6 +565,7 @@
   el.sampleBtn.addEventListener('click', addSample);
   el.langSelect.addEventListener('change', () => writePrefs({ lang: el.langSelect.value }));
   el.autoSave.addEventListener('change', () => writePrefs({ autoSave: el.autoSave.checked }));
+  el.moreBtn.addEventListener('click', loadMore);
   el.searchInput.addEventListener('input', () => renderList());
   el.sortSelect.addEventListener('change', () => renderList());
   el.editSave.addEventListener('click', saveEdit);

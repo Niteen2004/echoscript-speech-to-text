@@ -70,6 +70,8 @@ db.exec("INSERT INTO transcripts_fts (transcripts_fts) VALUES ('rebuild')");
 
 const q = {
   all: db.prepare('SELECT * FROM transcripts ORDER BY created_at DESC'),
+  page: db.prepare('SELECT * FROM transcripts ORDER BY created_at DESC LIMIT ? OFFSET ?'),
+  count: db.prepare('SELECT COUNT(*) AS n FROM transcripts'),
   search: db.prepare(`SELECT * FROM transcripts
                       WHERE title LIKE ? OR text LIKE ?
                       ORDER BY created_at DESC`),
@@ -190,6 +192,13 @@ function searchTranscripts(term) {
   return q.search.all('%' + term + '%', '%' + term + '%');
 }
 
+/** Parse a query-string integer, falling back and clamping to a safe range. */
+function clampInt(raw, fallback, min, max) {
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(Math.max(n, min), max);
+}
+
 function clean(value, max) {
   return String(value == null ? '' : value).trim().slice(0, max);
 }
@@ -211,9 +220,24 @@ async function handleApi(req, res, pathname) {
 
   if (!id) {
     if (req.method === 'GET') {
-      const term = (new URL(req.url, 'http://x').searchParams.get('q') || '').trim();
-      const rows = term ? searchTranscripts(term) : q.all.all();
-      return sendJson(res, 200, { count: rows.length, transcripts: rows.map(toJson) });
+      const params = new URL(req.url, 'http://x').searchParams;
+      const term = (params.get('q') || '').trim();
+
+      // A search returns every match; the unfiltered list is paged, so the
+      // dashboard never has to load a thousand transcripts at once.
+      if (term) {
+        const rows = searchTranscripts(term);
+        return sendJson(res, 200, {
+          count: rows.length, total: rows.length, limit: null, offset: 0,
+          transcripts: rows.map(toJson)
+        });
+      }
+
+      const limit = clampInt(params.get('limit'), 50, 1, 200);
+      const offset = clampInt(params.get('offset'), 0, 0, 1000000);
+      const rows = q.page.all(limit, offset);
+      const total = q.count.get().n;
+      return sendJson(res, 200, { count: rows.length, total, limit, offset, transcripts: rows.map(toJson) });
     }
 
     if (req.method === 'POST') {

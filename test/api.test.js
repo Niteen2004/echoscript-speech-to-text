@@ -105,6 +105,32 @@ test('full-text search ranks matches inside the transcript text', async () => {
   assert.ok(Array.isArray(weird.transcripts));
 });
 
+test('pages the transcript list with limit and offset', async () => {
+  for (const n of [1, 2, 3]) {
+    await fetch(BASE + '/api/transcripts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Page test ' + n, text: 'row number ' + n })
+    });
+  }
+  const before = await (await fetch(BASE + '/api/transcripts')).json();
+  assert.ok(before.total >= 3);
+
+  const first = await (await fetch(BASE + '/api/transcripts?limit=2&offset=0')).json();
+  assert.equal(first.count, 2);
+  assert.equal(first.total, before.total);
+  assert.equal(first.limit, 2);
+
+  const second = await (await fetch(BASE + '/api/transcripts?limit=2&offset=2')).json();
+  assert.equal(second.count, Math.min(2, Math.max(0, before.total - 2)));
+  assert.equal(second.offset, 2);
+
+  // Absurd values are clamped instead of failing.
+  const clamped = await (await fetch(BASE + '/api/transcripts?limit=99999&offset=-5')).json();
+  assert.ok(clamped.limit <= 200);
+  assert.equal(clamped.offset, 0);
+});
+
 test('rejects empty text and unknown ids', async () => {
   const bad = await fetch(BASE + '/api/transcripts', {
     method: 'POST',
