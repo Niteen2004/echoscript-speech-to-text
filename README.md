@@ -25,7 +25,8 @@ Built for the Procucev assignment (Assignment 1: Real-time Transcription).
 - **Database persistence.** Each session is a row in SQLite: id, title, text, language,
   duration, created/updated timestamps.
 - **Dashboard with CRUD.** Transcript history with word counts, search, sort, open,
-  edit (title + text), copy, download as `.txt`, read aloud (TTS), delete.
+  edit (title + text), copy, download as `.txt`, export everything as one JSON file,
+  read aloud (TTS), delete.
 - **Auto-save.** Stopping the microphone saves the session automatically (toggleable).
 - **Two deployment modes.** The same front end runs against the Node API, or - on a
   static host with no backend - falls back to IndexedDB in the browser, so the demo
