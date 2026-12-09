@@ -33,6 +33,7 @@
   let startedAt = 0;
   let ticker = null;
   let restartTimer = null;
+  let pendingInterim = '';
 
   /* ------------------------------------------------------------------ */
   /* IndexedDB fallback                                                  */
@@ -208,6 +209,7 @@
           interim += text;
         }
       }
+      pendingInterim = interim;
       el.finalText.textContent = finalBuffer;
       el.interimText.textContent = interim;
       el.saveBtn.disabled = !(finalBuffer.trim() || interim.trim());
@@ -279,6 +281,14 @@
   }
 
   async function afterStop() {
+    // The browser streams interim text that it may never finalise, and stopping
+    // the recognizer throws it away. Keep the tail the user actually spoke.
+    const tail = pendingInterim.trim();
+    if (tail && !finalBuffer.trim().endsWith(tail)) {
+      finalBuffer = finalBuffer.trim() ? finalBuffer.trim() + ' ' + tail : tail;
+      renderLive();
+    }
+    pendingInterim = '';
     const text = finalBuffer.trim();
     if (!text) { toast('Nothing captured.', 3000); return; }
     if (el.autoSave.checked) {
