@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EchoScript — real-time multilingual speech to text</title>
+  <meta name="description" content="Real-time multilingual speech-to-text with a transcript dashboard and full CRUD." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◉</span>
+      <h1>EchoScript</h1>
+      <span class="tag">real-time speech to text</span>
+    </div>
+    <div class="badge" id="modeBadge" title="Where transcripts are stored">checking storage…</div>
+  </header>
+
+  <main>
+    <section class="card recorder" aria-labelledby="recTitle">
+      <h2 id="recTitle" class="sr-only">Record a transcription</h2>
+
+      <div class="controls">
+        <button id="micBtn" class="mic" type="button">
+          <span class="micIcon" aria-hidden="true">●</span>
+          <span id="micLabel">Start listening</span>
+        </button>
+
+        <label class="field">
+          <span>Language</span>
+          <select id="langSelect">
+            <option value="hi-IN">Hindi + English (hi-IN)</option>
+            <option value="en-IN">English (India)</option>
+            <option value="en-US">English (US)</option>
+            <option value="en-GB">English (UK)</option>
+            <option value="bn-IN">Bengali (India)</option>
+            <option value="ta-IN">Tamil (India)</option>
+            <option value="te-IN">Telugu (India)</option>
+            <option value="mr-IN">Marathi (India)</option>
+            <option value="gu-IN">Gujarati (India)</option>
+            <option value="kn-IN">Kannada (India)</option>
+            <option value="ml-IN">Malayalam (India)</option>
+            <option value="pa-IN">Punjabi (India)</option>
+            <option value="ur-IN">Urdu (India)</option>
+          </select>
+        </label>
+
+        <label class="chk">
+          <input type="checkbox" id="autoSave" checked />
+          <span>Auto-save when I stop</span>
+        </label>
+      </div>
+
+      <div class="live" id="live">
+        <p class="final" id="finalText"></p>
+        <p class="interim" id="interimText"></p>
+        <p class="hint" id="liveHint">Press <strong>Start listening</strong> and speak. Live transcription needs Chrome or Edge (the browser's speech engine).</p>
+      </div>
+
+      <div class="saveRow">
+        <input id="titleInput" type="text" placeholder="Session title (optional)" maxlength="120" />
+        <button id="saveBtn" class="primary" type="button" disabled>Save session</button>
+        <button id="clearBtn" class="ghost" type="button">Clear</button>
+        <button id="speakBtn" class="ghost" type="button">Read aloud</button>
+      </div>
+      <p class="meta" id="recMeta"></p>
+    </section>
+
+    <section class="card dashboard" aria-labelledby="dashTitle">
+      <div class="dashHead">
+        <div>
+          <h2 id="dashTitle">Transcription history</h2>
+          <p class="meta" id="statLine">—</p>
+        </div>
+        <div class="dashTools">
+          <input id="searchInput" type="search" placeholder="Search transcripts…" />
+          <select id="sortSelect">
+            <option value="new">Newest first</option>
+            <option value="old">Oldest first</option>
+          </select>
+        </div>
+      </div>
+
+      <ul id="list" class="list"></ul>
+      <div class="empty" id="empty">
+        <p>No transcripts yet. Record something above, or</p>
+        <button id="sampleBtn" class="ghost" type="button">insert a sample row</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>EchoScript · Node + SQLite + Web Speech API</span>
+    <span id="footerNote"></span>
+  </footer>
+
+  <dialog id="editDialog" class="dialog">
+    <form method="dialog">
+      <h3>Edit transcript</h3>
+      <label class="field block">
+        <span>Title</span>
+        <input id="editTitle" type="text" maxlength="120" />
+      </label>
+      <label class="field block">
+        <span>Text</span>
+        <textarea id="editText" rows="8"></textarea>
+      </label>
+      <div class="dialogActions">
+        <button id="editCancel" class="ghost" type="button">Cancel</button>
+        <button id="editSave" class="primary" type="button">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "echoscript",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Real-time multilingual speech-to-text web app with a SQLite-backed transcript dashboard (CRUD).",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "build:static": "node build-static.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "keywords": [
+    "speech-to-text",
+    "real-time",
+    "multilingual",
+    "sqlite",
+    "node"
+  ],
+  "license": "MIT"
+}
