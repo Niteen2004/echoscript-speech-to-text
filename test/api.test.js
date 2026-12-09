@@ -82,6 +82,29 @@ test('create, read, update, search and delete a transcript', async () => {
   assert.equal(after.count, 0);
 });
 
+test('full-text search ranks matches inside the transcript text', async () => {
+  const a = await (await fetch(BASE + '/api/transcripts', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Standup', text: 'we reviewed the speech to text pipeline' })
+  })).json();
+  await fetch(BASE + '/api/transcripts', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Lunch', text: 'notes about the canteen queue' })
+  });
+
+  const hit = await (await fetch(BASE + '/api/transcripts?q=pipeline')).json();
+  assert.equal(hit.count, 1);
+  assert.equal(hit.transcripts[0].id, a.transcript.id);
+
+  // An unmatched search, and a search full of FTS operators, both return cleanly.
+  const miss = await (await fetch(BASE + '/api/transcripts?q=zzzznomatch')).json();
+  assert.equal(miss.count, 0);
+  const weird = await (await fetch(BASE + '/api/transcripts?q=%22%28%2A')).json();
+  assert.ok(Array.isArray(weird.transcripts));
+});
+
 test('rejects empty text and unknown ids', async () => {
   const bad = await fetch(BASE + '/api/transcripts', {
     method: 'POST',

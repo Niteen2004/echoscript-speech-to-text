@@ -46,13 +46,37 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_transcripts_created_at
     ON transcripts (created_at DESC);
+
+  -- Full-text index over title and text, kept in sync by triggers.
+  CREATE VIRTUAL TABLE IF NOT EXISTS transcripts_fts
+    USING fts5 (title, text, content='transcripts', content_rowid='rowid');
+
+  CREATE TRIGGER IF NOT EXISTS transcripts_ai AFTER INSERT ON transcripts BEGIN
+    INSERT INTO transcripts_fts (rowid, title, text) VALUES (new.rowid, new.title, new.text);
+  END;
+  CREATE TRIGGER IF NOT EXISTS transcripts_ad AFTER DELETE ON transcripts BEGIN
+    INSERT INTO transcripts_fts (transcripts_fts, rowid, title, text)
+      VALUES ('delete', old.rowid, old.title, old.text);
+  END;
+  CREATE TRIGGER IF NOT EXISTS transcripts_au AFTER UPDATE ON transcripts BEGIN
+    INSERT INTO transcripts_fts (transcripts_fts, rowid, title, text)
+      VALUES ('delete', old.rowid, old.title, old.text);
+    INSERT INTO transcripts_fts (rowid, title, text) VALUES (new.rowid, new.title, new.text);
+  END;
 `);
+
+// Heal the index for rows written before it existed (cheap at this size).
+db.exec("INSERT INTO transcripts_fts (transcripts_fts) VALUES ('rebuild')");
 
 const q = {
   all: db.prepare('SELECT * FROM transcripts ORDER BY created_at DESC'),
   search: db.prepare(`SELECT * FROM transcripts
                       WHERE title LIKE ? OR text LIKE ?
                       ORDER BY created_at DESC`),
+  searchFts: db.prepare(`SELECT t.* FROM transcripts_fts
+                         JOIN transcripts t ON t.rowid = transcripts_fts.rowid
+                         WHERE transcripts_fts MATCH ?
+                         ORDER BY bm25(transcripts_fts), t.created_at DESC`),
   one: db.prepare('SELECT * FROM transcripts WHERE id = ?'),
   insert: db.prepare(`INSERT INTO transcripts
                       (id, title, text, lang, duration_ms, created_at, updated_at)
@@ -144,6 +168,28 @@ function serveStatic(req, res, pathname) {
   });
 }
 
+/**
+ * Turn free text into a safe FTS5 phrase query: every token quoted, so a stray
+ * quote or operator in the user's search cannot break the statement.
+ */
+function ftsQuery(term) {
+  return term
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((token) => '"' + token.replace(/"/g, '""') + '"')
+    .join(' ');
+}
+
+function searchTranscripts(term) {
+  try {
+    const match = ftsQuery(term);
+    if (match) return q.searchFts.all(match);
+  } catch (e) {
+    // Fall back to the substring scan rather than failing the request.
+  }
+  return q.search.all('%' + term + '%', '%' + term + '%');
+}
+
 function clean(value, max) {
   return String(value == null ? '' : value).trim().slice(0, max);
 }
@@ -166,9 +212,7 @@ async function handleApi(req, res, pathname) {
   if (!id) {
     if (req.method === 'GET') {
       const term = (new URL(req.url, 'http://x').searchParams.get('q') || '').trim();
-      const rows = term
-        ? q.search.all('%' + term + '%', '%' + term + '%')
-        : q.all.all();
+      const rows = term ? searchTranscripts(term) : q.all.all();
       return sendJson(res, 200, { count: rows.length, transcripts: rows.map(toJson) });
     }
 
