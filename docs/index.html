@@ -159,6 +159,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rowBtn { padding: 6px 11px; font-size: 13px; }
 .rowBtn.danger { color: var(--danger); border-color: #4a2530; }
 
+.moreRow { display: flex; justify-content: center; margin-top: 14px; }
+
 .empty { text-align: center; color: var(--muted); padding: 26px 0; }
 .empty p { margin: 0 0 10px; }
 
@@ -255,6 +257,7 @@ footer {
         </div>
         <div class="dashTools">
           <input id="searchInput" type="search" placeholder="Search transcripts…" />
+          <button id="exportBtn" class="ghost" type="button">Export JSON</button>
           <select id="sortSelect">
             <option value="new">Newest first</option>
             <option value="old">Oldest first</option>
@@ -263,6 +266,9 @@ footer {
       </div>
 
       <ul id="list" class="list"></ul>
+      <div class="moreRow">
+        <button id="moreBtn" class="ghost" type="button" hidden>Load more</button>
+      </div>
       <div class="empty" id="empty">
         <p>No transcripts yet. Record something above, or</p>
         <button id="sampleBtn" class="ghost" type="button">insert a sample row</button>
@@ -313,14 +319,17 @@ footer {
     micBtn: $('micBtn'), micLabel: $('micLabel'), langSelect: $('langSelect'), autoSave: $('autoSave'),
     live: $('live'), finalText: $('finalText'), interimText: $('interimText'), liveHint: $('liveHint'),
     titleInput: $('titleInput'), saveBtn: $('saveBtn'), clearBtn: $('clearBtn'), speakBtn: $('speakBtn'),
-    recMeta: $('recMeta'), list: $('list'), empty: $('empty'), sampleBtn: $('sampleBtn'),
+    recMeta: $('recMeta'), list: $('list'), empty: $('empty'), sampleBtn: $('sampleBtn'), moreBtn: $('moreBtn'), exportBtn: $('exportBtn'),
     searchInput: $('searchInput'), sortSelect: $('sortSelect'), modeBadge: $('modeBadge'), statLine: $('statLine'),
     dialog: $('editDialog'), editTitle: $('editTitle'), editText: $('editText'),
     editSave: $('editSave'), editCancel: $('editCancel'), footerNote: $('footerNote')
   };
 
   let mode = 'server';        // 'server' | 'local'
+  const PAGE_SIZE = 25;       // transcripts fetched per request
   let cache = [];             // transcripts currently on screen
+  let total = 0;              // how many exist on the server
+  let loading = false;
   let editingId = null;
   let running = false;
   let manualStop = false;
@@ -329,6 +338,7 @@ footer {
   let startedAt = 0;
   let ticker = null;
   let restartTimer = null;
+  let pendingInterim = '';
 
   /* ------------------------------------------------------------------ */
   /* IndexedDB fallback                                                  */
@@ -372,14 +382,18 @@ footer {
   /* Storage layer                                                       */
   /* ------------------------------------------------------------------ */
   const store = {
-    async list() {
+    async list({ limit = PAGE_SIZE, offset = 0 } = {}) {
       if (mode === 'server') {
-        const r = await fetch('api/transcripts', { headers: { accept: 'application/json' } });
+        const r = await fetch('api/transcripts?limit=' + limit + '&offset=' + offset,
+          { headers: { accept: 'application/json' } });
         if (!r.ok) throw new Error('list failed: ' + r.status);
-        return (await r.json()).transcripts;
+        const body = await r.json();
+        const transcripts = body.transcripts || [];
+        return { transcripts, total: Number.isFinite(body.total) ? body.total : transcripts.length };
       }
-      const rows = await idb.all();
-      return rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const rows = (await idb.all())
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      return { transcripts: rows.slice(offset, offset + limit), total: rows.length };
     },
 
     async create(payload) {
@@ -450,6 +464,17 @@ footer {
     }
   }
 
+  /* Remember the two settings a returning user should not have to re-pick. */
+  const PREFS_KEY = 'echoscript:prefs';
+
+  function readPrefs() {
+    try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  function writePrefs(patch) {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(Object.assign(readPrefs(), patch))); } catch (e) { /* storage can be blocked */ }
+  }
+
   function toast(msg, ms) {
     el.recMeta.textContent = msg;
     if (ms) setTimeout(() => { if (el.recMeta.textContent === msg) el.recMeta.textContent = ''; }, ms);
@@ -504,6 +529,7 @@ footer {
           interim += text;
         }
       }
+      pendingInterim = interim;
       el.finalText.textContent = finalBuffer;
       el.interimText.textContent = interim;
       el.saveBtn.disabled = !(finalBuffer.trim() || interim.trim());
@@ -575,6 +601,14 @@ footer {
   }
 
   async function afterStop() {
+    // The browser streams interim text that it may never finalise, and stopping
+    // the recognizer throws it away. Keep the tail the user actually spoke.
+    const tail = pendingInterim.trim();
+    if (tail && !finalBuffer.trim().endsWith(tail)) {
+      finalBuffer = finalBuffer.trim() ? finalBuffer.trim() + ' ' + tail : tail;
+      renderLive();
+    }
+    pendingInterim = '';
     const text = finalBuffer.trim();
     if (!text) { toast('Nothing captured.', 3000); return; }
     if (el.autoSave.checked) {
@@ -633,9 +667,14 @@ footer {
     el.empty.style.display = cache.length ? 'none' : '';
 
     const totalWords = cache.reduce((n, r) => n + words(r.text), 0);
-    el.statLine.textContent = cache.length
-      ? cache.length + (cache.length === 1 ? ' transcript · ' : ' transcripts · ') + totalWords + ' words total'
-      : '—';
+    if (!total) {
+      el.statLine.textContent = '—';
+    } else if (cache.length < total) {
+      el.statLine.textContent = 'showing ' + cache.length + ' of ' + total + ' transcripts · ' + totalWords + ' words loaded';
+    } else {
+      el.statLine.textContent = total + (total === 1 ? ' transcript · ' : ' transcripts · ') + totalWords + ' words total';
+    }
+    el.moreBtn.hidden = cache.length >= total;
 
     rows.forEach((row) => {
       const li = document.createElement('li');
@@ -691,10 +730,29 @@ footer {
 
   async function refresh(openId) {
     try {
-      cache = await store.list();
+      const page = await store.list({ limit: PAGE_SIZE, offset: 0 });
+      cache = page.transcripts;
+      total = page.total;
       renderList(openId || null);
     } catch (e) {
       toast('Could not load transcripts: ' + e.message, 5000);
+    }
+  }
+
+  async function loadMore() {
+    if (loading) return;
+    loading = true;
+    el.moreBtn.disabled = true;
+    try {
+      const page = await store.list({ limit: PAGE_SIZE, offset: cache.length });
+      cache = cache.concat(page.transcripts);
+      total = page.total;
+      renderList();
+    } catch (e) {
+      toast('Could not load more: ' + e.message, 5000);
+    } finally {
+      loading = false;
+      el.moreBtn.disabled = false;
     }
   }
 
@@ -707,13 +765,44 @@ footer {
     }
   }
 
-  function download(row) {
-    const blob = new Blob([(row.title || 'transcript') + '\n\n' + (row.text || '')], { type: 'text/plain' });
+  function saveBlob(filename, body, type) {
+    const blob = new Blob([body], { type: type });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = ((row.title || 'transcript').replace(/[^\w\-]+/g, '-').slice(0, 60) || 'transcript') + '.txt';
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  function download(row) {
+    const name = ((row.title || 'transcript').replace(/[^\w\-]+/g, '-').slice(0, 60) || 'transcript') + '.txt';
+    saveBlob(name, (row.title || 'transcript') + '\n\n' + (row.text || ''), 'text/plain');
+  }
+
+  /** Every transcript in one file, paging through the API so it works beyond one page. */
+  async function exportAll() {
+    try {
+      const rows = [];
+      const pageSize = 200;
+      let pageTotal = 0;
+      for (let offset = 0; ; offset += pageSize) {
+        const page = await store.list({ limit: pageSize, offset });
+        pageTotal = page.total;
+        rows.push(...page.transcripts);
+        if (rows.length >= pageTotal || page.transcripts.length === 0) break;
+      }
+      const payload = {
+        app: 'EchoScript',
+        exportedAt: new Date().toISOString(),
+        count: rows.length,
+        transcripts: rows
+      };
+      const stamp = new Date().toISOString().slice(0, 10);
+      saveBlob('echoscript-transcripts-' + stamp + '.json', JSON.stringify(payload, null, 2), 'application/json');
+      toast('Exported ' + rows.length + ' transcript' + (rows.length === 1 ? '' : 's') + ' as JSON.', 4000);
+    } catch (e) {
+      toast('Export failed: ' + e.message, 5000);
+    }
   }
 
   function speak(text, lang) {
@@ -807,6 +896,10 @@ footer {
 
   el.speakBtn.addEventListener('click', () => speak(finalBuffer, el.langSelect.value));
   el.sampleBtn.addEventListener('click', addSample);
+  el.langSelect.addEventListener('change', () => writePrefs({ lang: el.langSelect.value }));
+  el.autoSave.addEventListener('change', () => writePrefs({ autoSave: el.autoSave.checked }));
+  el.moreBtn.addEventListener('click', loadMore);
+  el.exportBtn.addEventListener('click', exportAll);
   el.searchInput.addEventListener('input', () => renderList());
   el.sortSelect.addEventListener('change', () => renderList());
   el.editSave.addEventListener('click', saveEdit);
@@ -818,6 +911,11 @@ footer {
   /* ------------------------------------------------------------------ */
   (async function boot() {
     renderLive();
+    const prefs = readPrefs();
+    if (prefs.lang && Array.from(el.langSelect.options).some((o) => o.value === prefs.lang)) {
+      el.langSelect.value = prefs.lang;
+    }
+    if (typeof prefs.autoSave === 'boolean') el.autoSave.checked = prefs.autoSave;
     try {
       const probe = await fetch('api/health', { headers: { accept: 'application/json' } });
       mode = probe.ok ? 'server' : 'local';
